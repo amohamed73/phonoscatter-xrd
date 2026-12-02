@@ -1,0 +1,13 @@
+row,mode,partner,dimension,label,irrep,IR_allowed,Raman_allowed,frequency_THz
+0,0,0,1,PbI6 Ag · a-axis rotation + cage deformation,Ag,False,True,
+1,1,0,1,PbI6 Ag · b-axis rotation-like,Ag,False,True,
+2,2,0,1,PbI6 Ag · c-axis rotation-like,Ag,False,True,
+3,3,0,1,PbI6 B1g · a-axis rotation-like,B1g,False,True,
+4,4,0,1,PbI6 B1g · a/b-axis rotation + cage deformation,B1g,False,True,
+5,5,0,1,PbI6 B1g · a/c-axis rotation + cage deformation,B1g,False,True,
+6,6,0,1,PbI6 B2g · a-axis rotation-like,B2g,False,True,
+7,7,0,1,PbI6 B2g · a/b-axis rotation + cage deformation,B2g,False,True,
+8,8,0,1,PbI6 B2g · a/c-axis rotation + cage deformation,B2g,False,True,
+9,9,0,1,PbI6 B3g · a-axis rotation + cage deformation,B3g,False,True,
+10,10,0,1,PbI6 B3g · b-axis rotation-like,B3g,False,True,
+11,11,0,1,PbI6 B3g · c-axis rotation-like,B3g,False,True,

@@ -1,0 +1,44 @@
+{
+  "source_sha256": "e7d48ca0b63f37de01ed94eac8a7bb023d502f95c40f43490e61654f1f641304",
+  "space_group": "Fd-3m",
+  "atoms": 2,
+  "symprec_A": 0.0001,
+  "basis": "phonopy",
+  "mode_index": 0,
+  "mode_label": "16.68 THz \u00b7 T2g  (Si)",
+  "multiplet_dimension": 3,
+  "partner": 1,
+  "amplitude_A": 0.06,
+  "frequency_THz": 16.67688360281964,
+  "frequency_source": "phonopy_force_constants",
+  "phase_rad": 0,
+  "periods": 2,
+  "samples_per_period": 32,
+  "Xray_wavelength_A": 1.5406,
+  "B_iso_A2": 0.0,
+  "plane": "hk0",
+  "plane_smax_inv_A": 0.55,
+  "trace_hkl": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      1,
+      1,
+      0
+    ]
+  ],
+  "versions": {
+    "numpy": "2.5.0",
+    "scipy": "1.18.0",
+    "spglib": "2.7.0",
+    "pymatgen": "2026.5.4",
+    "matplotlib": "3.11.0",
+    "Pillow": "12.3.0",
+    "phonopy": "4.3.1"
+  },
+  "mode_frequency_THz": 16.67688360281964,
+  "source_phonopy_yaml": "Si-Tersoff.yaml"
+}

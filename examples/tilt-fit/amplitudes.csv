@@ -1,0 +1,13 @@
+mode,partner,label,coefficient_A
+0,0,PbI6 Ag · a-axis rotation + cage deformation,1.7011674187383815e-15
+1,0,PbI6 Ag · b-axis rotation-like,1.5620803836279793e-15
+2,0,PbI6 Ag · c-axis rotation-like,-8.824609113034823e-16
+3,0,PbI6 B1g · a-axis rotation-like,0.3916564982622694
+4,0,PbI6 B1g · a/b-axis rotation + cage deformation,-8.176563758471927e-10
+5,0,PbI6 B1g · a/c-axis rotation + cage deformation,-1.0333846344585442e-09
+6,0,PbI6 B2g · a-axis rotation-like,-3.527219470526798e-17
+7,0,PbI6 B2g · a/b-axis rotation + cage deformation,3.8401561587479594e-16
+8,0,PbI6 B2g · a/c-axis rotation + cage deformation,5.285441622768985e-16
+9,0,PbI6 B3g · a-axis rotation + cage deformation,6.270202138255724e-16
+10,0,PbI6 B3g · b-axis rotation-like,1.9488173939635098e-15
+11,0,PbI6 B3g · c-axis rotation-like,-3.255815155876121e-16

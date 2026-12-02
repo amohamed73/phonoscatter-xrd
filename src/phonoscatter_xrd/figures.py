@@ -1,149 +1,163 @@
-"""Headless single-mode figures for the PhonoScatter X-ray workflow."""
+"""Headless figures for atomic motion, single-crystal XRD and reflection traces."""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.animation import PillowWriter
-from matplotlib.collections import LineCollection
+from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 import numpy as np
 
-from .modes.octahedral import find_octahedra
+from .structure_view import StructureView, element_color
 
-INK = "#24353f"
-COLORS = ("#216a92", "#b05232", "#61723b", "#725595")
+INK = "#1d3544"
+MUTED = "#526974"
+GAIN, LOSS = "#11768b", "#bd653d"
+COLORS = (GAIN, LOSS, "#76629e", "#536f38")
 STYLE = {"font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
-         "axes.labelcolor": INK, "text.color": INK, "axes.edgecolor": "#94a2aa"}
+         "axes.labelcolor": INK, "text.color": INK, "axes.edgecolor": "#adbabe",
+         "xtick.color": MUTED, "ytick.color": MUTED, "axes.labelsize": 9,
+         "xtick.labelsize": 8, "ytick.labelsize": 8, "figure.facecolor": "#fbfcfa"}
 
 
 def reflection_label(hkl):
     return "(" + " ".join(str(h) for h in hkl) + ")"
 
 
-def save_traces(path, label, times, q, hkl, delta):
+def heading(fig, crystal_name, mode_label):
+    name = crystal_name.split(" · ")[0].replace("PbI4", "PbI₄")
+    fig.text(.075,.965, name, fontsize=17, weight="bold", va="top")
+    fig.text(.075,.914, mode_label.replace("PbI6","PbI₆"), fontsize=11, color=MUTED, va="top")
+
+
+def save_traces(path, name, label, times, q, hkl, delta):
     with plt.rc_context(STYLE):
-        fig, axes = plt.subplots(len(hkl)+1, 1, figsize=(7.4, 1.55*(len(hkl)+1)+0.55),
-                                 sharex=True, layout="constrained")
-        fig.suptitle(label.replace("PbI6", "PbI₆"), fontsize=13)
-        series = [(q, "Q (Å)", "Imposed displacement", INK)]
-        for col, reflection in enumerate(hkl):
-            series.append((delta[:, col]/1000, "ΔI (10³ e²)", reflection_label(reflection),
-                           COLORS[col % len(COLORS)]))
-        for ax, (y, unit, title, color) in zip(axes, series):
-            ax.axhline(0, color="#c1c9cc", lw=0.8)
-            ax.plot(times, y, color=color, lw=2.1)
-            ax.set_title(title, fontsize=10, loc="left", pad=3)
+        rows = len(hkl)+1
+        fig,axes = plt.subplots(rows,1,figsize=(8,1.37*rows+1.55),sharex=True)
+        fig.subplots_adjust(top=.80, bottom=.11, left=.14, right=.96, hspace=.65)
+        heading(fig,name,label)
+        series = [(q,"Q (Å)","Displacement",INK)]
+        series += [(delta[:,j]/1000,"ΔI (10³ e²)",reflection_label(row),COLORS[j%len(COLORS)])
+                   for j,row in enumerate(hkl)]
+        for ax,(y,unit,title,color) in zip(axes,series):
+            ax.set_facecolor("none")
+            ax.set_axisbelow(True)
+            ax.grid(axis="y",color="#dde4e3",linewidth=.6)
+            ax.fill_between(times,0,y,color=color,alpha=.11)
+            ax.plot(times,y,color=color,lw=2)
+            ax.set_title(title,loc="left",fontsize=10,weight="bold",pad=2)
             ax.set_ylabel(unit)
-            ax.yaxis.set_major_locator(MaxNLocator(4))
-            ax.margins(x=0, y=0.18)
+            ax.yaxis.set_major_locator(MaxNLocator(3))
+            ax.margins(x=0,y=.12)
         axes[-1].set_xlabel("Time (ps)")
-        fig.savefig(path, dpi=155)
+        fig.savefig(path,dpi=155)
         plt.close(fig)
 
 
-def structure_panel(ax, crystal, displacement):
-    # Draw the same cage and periodic ligand images in every frame. All atoms
-    # in the cell still enter the structure-factor calculation.
-    try:
-        cages = find_octahedra(crystal)
-    except ValueError:
-        cages = []
-    edges = []
-    if cages:
-        # Choose the cage with the largest relative motion, including shared ligands.
-        cage = max(cages, key=lambda c: np.linalg.norm(displacement[list(c.ligands)] -
-                                                       displacement[c.center]))
-        indices = [cage.center, *cage.ligands]
-        origin = crystal.cart_coords[cage.center]
-        coords = np.vstack([origin, crystal.cart_coords[list(cage.ligands)] + cage.images @ crystal.lattice])
-        edges = [(0, i) for i in range(1, 7)]
-        title = f"One {crystal.symbols[cage.center]}{crystal.symbols[cage.ligands[0]]}₆ cage"
-    else:
-        indices = list(range(crystal.n_atoms))
-        coords = crystal.cart_coords
-        title = "Unit cell"
-    # View slightly off a, so that overlapping sites in a straight projection separate.
-    view = np.array([1., .38, .28])
-    view /= np.linalg.norm(view)
-    x = np.cross([0., 0., 1.], view)
-    x /= np.linalg.norm(x)
-    axes = np.stack([x, np.cross(view, x)], axis=1)
-    ref = (coords-coords.mean(axis=0)) @ axes
-    motion = (displacement[indices] @ axes)
-    elements = np.array(crystal.symbols)[indices]
-    colors = {"Pb": "#485d70", "I": "#9777ac", "Br": "#a75a36", "Cl": "#578561",
-              "C": "#64757c", "H": "#ccd2d6", "N": "#4a83ac"}
-    extent = max(np.max(np.abs(ref)), 1.) * 1.35 + 5 * np.max(np.abs(motion))
-    ax.set(xlim=(-extent, extent), ylim=(-extent, extent), aspect="equal")
-    ax.set_axis_off()
-    ax.set_title(title + "  ·  displacement ×5", fontsize=11)
-    ax.scatter(*ref.T, s=72, facecolors="none", edgecolors="#a8afb6", linewidths=1)
-    bonds = LineCollection([], colors="#8b969d", linewidths=1.5, zorder=1)
-    ax.add_collection(bonds)
-    layers = []
-    for el in dict.fromkeys(elements):
-        mask = elements == el
-        size = 145 if el == "Pb" else 85 if cages else 25
-        dots = ax.scatter(*ref[mask].T, s=size, color=colors.get(el, "#73818c"),
-                          edgecolors="white", linewidths=0.65, label=el, zorder=3)
-        layers.append((mask, dots))
-    ax.legend(loc="lower center", ncol=min(5, len(layers)), fontsize=8, frameon=False,
-              handletextpad=0.2, columnspacing=0.7)
-
-    def update(fraction):
-        points = ref + 5 * fraction * motion
-        bonds.set_segments([[points[i], points[j]] for i, j in edges])
-        for mask, dots in layers:
-            dots.set_offsets(points[mask])
-    return update
-
-
-def save_movie(path, trajectory, times, samples, plane, g, values, parent, hkl, tracks):
-    # The driving coordinate is strictly periodic; one full cycle loops exactly.
+def save_movie(path, trajectory, times, samples, plane, g, values, parent, hkl, tracks, view):
+    ref = trajectory.reference
+    amplitude = trajectory.amplitudes[0]
+    scene = StructureView(ref, amplitude*trajectory.direction.reshape(-1,3),view)
+    delta = values-parent
+    floor = 128*np.finfo(float).eps*max(float(np.max(parent)),1.)
+    delta = np.where(abs(delta)>floor,delta,0)
+    norm = max(np.abs(delta).max(),floor)
+    # Orthonormal basis within the reciprocal slice, including non-orthogonal cells.
+    a,b = ref.reciprocal[[i for i,ch in enumerate(plane) if ch!="0"]]
+    e1 = a/np.linalg.norm(a)
+    e2 = b-np.dot(b,e1)*e1
+    e2 /= np.linalg.norm(e2)
+    xy = g @ np.stack([e1,e2],axis=1)
     with plt.rc_context(STYLE):
-        fig = plt.figure(figsize=(8, 5.8))
-        grid = fig.add_gridspec(2, 2, height_ratios=[2.6, 1], wspace=.32, hspace=.61,
-                                left=.10, right=.94, bottom=.12, top=.80)
-        structure = fig.add_subplot(grid[0, 0])
-        pattern = fig.add_subplot(grid[0, 1])
-        trace = fig.add_subplot(grid[1, :])
-        fig.suptitle(trajectory.mode.label.replace("PbI6", "PbI₆"), fontsize=13, y=.975)
-        amplitude = trajectory.amplitudes[0]
-        set_structure = structure_panel(structure, trajectory.reference,
-                                        amplitude * trajectory.direction.reshape(-1, 3))
-        rows = [i for i, letter in enumerate(plane) if letter != "0"]
-        a, b = trajectory.reference.reciprocal[rows]
-        e1 = a / np.linalg.norm(a)
-        e2 = b - np.dot(b, e1)*e1
-        e2 /= np.linalg.norm(e2)
-        xy = g @ np.stack([e1, e2], axis=1)
-        delta = values - parent
-        norm = max(float(np.abs(delta).max()), 1e-12)
-        pattern.scatter(*xy.T, s=2, color="#d3dadd")
-        spots = pattern.scatter(*xy.T, s=np.ones(len(g)), linewidths=0)
-        pattern.set_title(plane + "   ·   change in X-ray intensity", fontsize=11)
-        pattern.set_aspect("equal", adjustable="datalim")
-        pattern.set_xlabel("g₁ (Å⁻¹)", fontsize=9)
-        pattern.set_ylabel("g₂ (Å⁻¹)", fontsize=9)
-        pattern.tick_params(labelsize=8)
-        # Absolute intensity changes can have very different scales across reflections.
-        for j, track in enumerate(tracks.T):
-            scale = np.max(abs(track)) or 1.
-            trace.plot(times[:samples+1], track[:samples+1]/scale, lw=1.8,
-                       color=COLORS[j % len(COLORS)], label=reflection_label(hkl[j]))
-        trace.set(xlim=(0, times[samples]), ylim=(-1.16, 1.16),
-                  xlabel="Time (ps)", ylabel="ΔI / max|ΔI|")
-        trace.set_yticks([-1, 0, 1])
-        trace.legend(loc="upper center", bbox_to_anchor=(0.24, 1.32), ncol=min(4, len(hkl)),
-                     fontsize=8, frameon=False)
-        cursor = trace.axvline(0, color=INK, lw=1, ls="--")
-        fig.text(.73, .895, "Blue gain   /   Orange loss   ·   spot area ∝ |ΔI|",
-                 ha="center", fontsize=8, color=INK)
+        fig = plt.figure(figsize=(9.4,6.8))
+        heading(fig,ref.name,trajectory.mode.label)
+        grid = fig.add_gridspec(2,2,width_ratios=(1.45,1),height_ratios=(2.2,1),
+                                top=.82,bottom=.105,left=.075,right=.955,wspace=.28,hspace=.76)
+        struct = fig.add_subplot(grid[0,0])
+        pattern = fig.add_subplot(grid[0,1])
+        trace = fig.add_subplot(grid[1,:])
+        # Keep the crystal panel large enough to distinguish shared sites and cage edges.
+        struct.set_axis_off()
+        struct.set_title(scene.title + "   ·   motion ×5",loc="left",fontsize=10,weight="bold")
+        picture = struct.imshow(scene.draw(1),aspect="equal")
+        handles = [Line2D([],[],marker="o",ls="",markersize=7,color=element_color(s),label=s)
+                   for s in dict.fromkeys(scene.elements)]
+        struct.legend(handles=handles,loc="upper left",bbox_to_anchor=(0,-.015),
+                      ncol=min(6,len(handles)),frameon=False,fontsize=8,handlelength=.6)
+        pattern.set_title(plane+"   ·   X-ray difference pattern",loc="left",fontsize=10,weight="bold")
+        pattern.set_aspect("equal",adjustable="box")
+        pattern.set_facecolor("#f0f4f3")
+        pattern.axhline(0,lw=.6,color="#c9d5d6")
+        pattern.axvline(0,lw=.6,color="#c9d5d6")
+        pattern.scatter(*xy.T,s=3,color="#c0cdcf")
+        spots = pattern.scatter(*xy.T,s=np.zeros(len(g)),linewidths=0)
+        pattern.set_xlabel("g₁ (Å⁻¹)")
+        pattern.set_ylabel("g₂ (Å⁻¹)")
+        keys = [Line2D([],[],ls="",marker="o",color=c,markersize=5,label=s)
+                for c,s in [(GAIN,"Gain"),(LOSS,"Loss")]]
+        pattern.legend(handles=keys,frameon=False,ncol=2,loc="lower right",
+                       fontsize=7,handlelength=.6,columnspacing=.7,
+                       bbox_to_anchor=(1,1.085))
+        trace.set_facecolor("none")
+        trace.set_axisbelow(True)
+        trace.grid(axis="y",color="#dce4e4",lw=.7)
+        trace.set_title("Reflection intensity",loc="left",fontsize=10,weight="bold",pad=7)
+        lines = []
+        for j,track in enumerate(tracks.T):
+            scale = np.max(abs(track))
+            y = track[:samples+1]/scale if scale>floor else np.zeros(samples+1)
+            color = COLORS[j%len(COLORS)]
+            trace.plot(times[:samples+1],y,lw=2,color=color,label=reflection_label(hkl[j]))
+            dot, = trace.plot([],[],"o",ms=5,color=color,markeredgecolor="white",markeredgewidth=.7)
+            lines.append((dot,y))
+        trace.set(xlim=(0,times[samples]),ylim=(-1.18,1.18),xlabel="Time (ps)",ylabel="ΔI / max|ΔI|")
+        trace.set_yticks([-1,0,1])
+        trace.legend(frameon=False,ncol=min(4,len(lines)),fontsize=8,loc="lower right",
+                     bbox_to_anchor=(1,1.00),borderaxespad=.1)
+        cursor = trace.axvline(0,lw=.8,ls="--",color=MUTED)
+        readout = fig.text(.955,.95,"",ha="right",va="top",family="monospace",fontsize=10,color=MUTED)
         writer = PillowWriter(fps=12)
-        with writer.saving(fig, path, dpi=100):
+        with writer.saving(fig,path,dpi=108):
             for i in range(samples):
-                set_structure(trajectory.amplitudes[i]/amplitude)
-                spots.set_sizes(200 * abs(delta[i]) / norm)
-                spots.set_facecolors(np.where(delta[i, :, None] >= 0, "#216a92", "#b05232").ravel().tolist())
-                cursor.set_xdata([times[i], times[i]])
+                q = trajectory.amplitudes[i]
+                picture.set_data(scene.draw(q/amplitude))
+                spots.set_sizes(205*abs(delta[i])/norm)
+                spots.set_facecolors(np.where(delta[i]>=0,GAIN,LOSS))
+                readout.set_text(f"t = {times[i]:.3f} ps\nQ = {q:+.3f} Å")
+                cursor.set_xdata([times[i]]*2)
+                for dot,y in lines:
+                    dot.set_data([times[i]],[y[i]])
                 writer.grab_frame()
+        plt.close(fig)
+
+
+def save_decomposition(path, crystal, observed, pairs, coefficients, residual):
+    """Draw the measured displacement and the largest signed partner amplitudes."""
+    scene = StructureView(crystal, observed, "auto")
+    ranking = np.argsort(-np.abs(coefficients), kind="stable")
+    limit = max(1e-10, np.abs(coefficients).max()*1e-6)
+    shown = [i for i in ranking if abs(coefficients[i]) >= limit][:6]
+    with plt.rc_context(STYLE):
+        fig, (left,right) = plt.subplots(1,2,figsize=(9,4.1),gridspec_kw={"width_ratios":[1.15,1]})
+        fig.subplots_adjust(left=.045,right=.96,bottom=.21,top=.72,wspace=.32)
+        fig.text(.05,.94,crystal.name,fontsize=16,weight="bold")
+        fig.text(.05,.865,"Parent to distorted structure",fontsize=11,color=MUTED)
+        left.imshow(scene.draw(1))
+        left.set_axis_off()
+        left.set_title(scene.title+"   ·   motion ×5",loc="left",fontsize=10)
+        right.set_title("Largest signed coefficients",loc="left",fontsize=10)
+        if shown:
+            values = coefficients[shown]
+            y = np.arange(len(shown))
+            right.barh(y,values,height=.3,color=[GAIN if v>=0 else LOSS for v in values])
+            right.set_yticks(y, [f"{pairs[i][0].index} · {pairs[i][1]}" for i in shown])
+            right.set_ylim(len(shown)-.5,-.5)
+            right.set_ylabel("Mode · partner")
+            right.margins(x=.12)
+        else:
+            right.set_yticks([])
+            right.text(.5,.55,"No resolved displacement",transform=right.transAxes,ha="center")
+        right.axvline(0,lw=.8,color=MUTED)
+        right.set_xlabel("Coefficient (Å)")
+        fig.text(.05,.065,f"Reconstruction residual   {residual:.3g} Å RMS per atom",color=MUTED,fontsize=9)
+        fig.savefig(path,dpi=155)
         plt.close(fig)

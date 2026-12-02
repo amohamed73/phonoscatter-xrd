@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from .extract import extract
 from .io.structure import load_cif, write_cif
 from .modes.octahedral import OctahedralModeProvider
 from .modes.symmetry_adapted import SymmetryAdaptedModeProvider
@@ -39,7 +40,7 @@ def simulate(args, crystal, mode, symmetry, output):
         raise ValueError(f"Outside the Bragg limit at {args.wavelength:g} Å: {hkl[~accessible].tolist()}")
     parent = np.abs(factors)**2
     times = np.linspace(0, args.periods / args.frequency, args.periods * args.samples + 1)
-    trajectory = harmonic_trajectory(crystal, mode, args.amplitude, args.frequency, times)
+    trajectory = harmonic_trajectory(crystal, mode, args.amplitude, args.frequency, times, args.partner)
     values = np.array([np.abs(observable.frame_frame(frame, hkl)[0])**2
                        for frame in trajectory.frames])
     lookup = {tuple(row): i for i, row in enumerate(hkl)}
@@ -72,18 +73,24 @@ def simulate(args, crystal, mode, symmetry, output):
         "source_cif": args.cif.name, "source_sha256": hashlib.sha256(args.cif.read_bytes()).hexdigest(),
         "space_group": symmetry.international, "atoms": crystal.n_atoms, "symprec_A": args.symprec,
         "basis": args.basis, "mode_index": mode.index, "mode_label": mode.label,
-        "multiplet_dimension": mode.dim, "partner": 0, "amplitude_A": args.amplitude,
-        "frequency_THz_prescribed": args.frequency, "phase_rad": 0, "periods": args.periods,
+        "multiplet_dimension": mode.dim, "partner": args.partner, "amplitude_A": args.amplitude,
+        "frequency_THz": args.frequency, "frequency_source": args.frequency_source, "phase_rad": 0, "periods": args.periods,
         "samples_per_period": args.samples, "Xray_wavelength_A": args.wavelength, "B_iso_A2": 0.0,
         "plane": args.plane, "plane_smax_inv_A": args.smax, "trace_hkl": hkl[tracks].tolist(),
         "versions": {p: version(p) for p in ["numpy", "scipy", "spglib", "pymatgen", "matplotlib", "Pillow"]},
     }
+    if args.frequency_source == "prescribed":
+        metadata["frequency_THz_prescribed"] = args.frequency
+    if args.basis == "phonopy":
+        metadata["versions"]["phonopy"] = version("phonopy")
+        metadata["mode_frequency_THz"] = mode.frequency
+        metadata["source_phonopy_yaml"] = metadata.pop("source_cif")
     (output / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    save_traces(output / "oscillations.png", mode.label, times, coordinate, hkl[tracks],
+    save_traces(output / "oscillations.png", crystal.name, mode.label, times, coordinate, hkl[tracks],
                 values[:, tracks]-parent[tracks])
     save_movie(output / "motion.gif", trajectory, times, args.samples, args.plane,
                g[plane_rows], values[:, plane_rows], parent[plane_rows], hkl[tracks],
-               values[:, tracks]-parent[tracks])
+               values[:, tracks]-parent[tracks], args.view)
 
 
 def main(argv=None):
@@ -91,13 +98,18 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     modes = sub.add_parser("modes", help="list distortion modes in the CIF cell")
     run = sub.add_parser("run", help="oscillate one mode and calculate X-ray structure factors")
-    for command in (modes, run):
-        command.add_argument("cif", type=Path)
-        command.add_argument("--basis", choices=("site", "tilt"), default="site",
+    export = sub.add_parser("extract", help="export all partner vectors and optionally decompose a distorted CIF")
+    export.add_argument("--distorted", type=Path, help="distorted CIF in the same setting and origin")
+    export.add_argument("--out", type=Path, required=True, help="new or empty output directory")
+    for command in (modes, run, export):
+        command.add_argument("cif", type=Path, metavar="STRUCTURE", help="CIF or self-contained Phonopy YAML")
+        command.add_argument("--basis", choices=("site", "tilt", "phonopy"),
                              help="Wyckoff-site displacements or octahedral rotations (default: site)")
         command.add_argument("--symprec", type=float, default=1e-4, help="spglib tolerance in Å")
     run.add_argument("--mode", type=int, required=True, help="index from modes with the same basis")
-    run.add_argument("--frequency", type=float, required=True, help="prescribed frequency in THz")
+    run.add_argument("--partner", type=int, default=0, help="zero-based direction within the selected multiplet")
+    run.add_argument("--view", choices=("auto","cell"), default="auto", help="local framework or full crystal cell")
+    run.add_argument("--frequency", type=float, help="frequency in THz (required for CIF; defaults to the computed value for Phonopy)")
     run.add_argument("--amplitude", type=float, default=0.12, help="largest atomic displacement in Å")
     run.add_argument("--periods", type=int, default=2)
     run.add_argument("--samples", type=int, default=32, help="samples per cycle, at least 8")
@@ -111,33 +123,54 @@ def main(argv=None):
     try:
         if not np.isfinite(args.symprec) or args.symprec <= 0:
             raise ValueError("--symprec must be finite and positive")
-        crystal = load_cif(args.cif)
+        yaml_input = args.cif.suffix.lower() in (".yaml", ".yml")
+        args.basis = args.basis or ("phonopy" if yaml_input else "site")
+        if args.basis == "phonopy":
+            from .modes.phonopy_import import load_phonons
+            crystal, catalog = load_phonons(args.cif, args.symprec)
+        else:
+            if yaml_input:
+                raise ValueError("Use a CIF for site or tilt modes, or the phonopy basis for YAML.")
+            crystal = load_cif(args.cif)
+            provider = OctahedralModeProvider if args.basis == "tilt" else SymmetryAdaptedModeProvider
+            catalog = provider(symprec=args.symprec).get_modes(crystal)
         symmetry = analyze(crystal, symprec=args.symprec)
-        provider = OctahedralModeProvider if args.basis == "tilt" else SymmetryAdaptedModeProvider
-        catalog = provider(symprec=args.symprec).get_modes(crystal)
         if args.command == "modes":
             print(f"{symmetry.international} (#{symmetry.number})   {crystal.n_atoms} atoms")
             print(f"{'ID':>4}  {'dim':>3}  mode")
             for mode in catalog:
                 print(f"{mode.index:4d}  {mode.dim:3d}  {mode.label}")
             return 0
-        if not 0 <= args.mode < len(catalog):
-            raise ValueError(f"Choose a mode ID from 0 to {len(catalog)-1}.")
-        for key in ("amplitude", "frequency", "wavelength", "smax"):
-            value = getattr(args, key)
-            if not np.isfinite(value) or value <= 0:
-                raise ValueError(f"--{key} must be finite and positive")
-        if args.periods < 1 or args.samples < 8:
-            raise ValueError("Use at least one period and eight samples per period.")
+        if args.command == "run":
+            if not 0 <= args.mode < len(catalog):
+                raise ValueError(f"Choose a mode ID from 0 to {len(catalog)-1}.")
+            mode = catalog[args.mode]
+            args.frequency_source = "prescribed"
+            if args.frequency is None:
+                if mode.frequency is None:
+                    raise ValueError("Supply --frequency in THz for a symmetry-only CIF mode.")
+                args.frequency = mode.frequency
+                args.frequency_source = "phonopy_force_constants"
+            if mode.frequency is not None and mode.frequency <= 0:
+                raise ValueError("The selected phonon has zero or imaginary frequency; choose a stable branch to oscillate.")
+            for key in ("amplitude", "frequency", "wavelength", "smax"):
+                value = getattr(args, key)
+                if not np.isfinite(value) or value <= 0:
+                    raise ValueError(f"--{key} must be finite and positive")
+            if args.periods < 1 or args.samples < 8:
+                raise ValueError("Use at least one period and eight samples per period.")
         if args.out.exists() and (not args.out.is_dir() or any(args.out.iterdir())):
             raise ValueError(f"{args.out} contains existing results. Choose a new output directory.")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.out.parent) as stage:
             output = Path(stage) / "result"
             output.mkdir()
-            simulate(args, crystal, catalog[args.mode], symmetry, output)
+            if args.command == "extract":
+                extract(args, crystal, catalog, symmetry, output)
+            else:
+                simulate(args, crystal, mode, symmetry, output)
             output.replace(args.out)
-        print(f"{catalog[args.mode].label}\n{args.out}")
+        print(args.out)
     except (ValueError, OSError, KeyError) as exc:
         parser.exit(2, f"phonoscatter-xrd: {exc}\n")
     return 0

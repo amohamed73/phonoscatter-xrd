@@ -37,18 +37,20 @@ def _remove_com(direction: np.ndarray, masses: np.ndarray) -> np.ndarray:
     return disp.reshape(-1)
 
 
-def mode_direction(reference: Crystal, mode: Mode) -> np.ndarray:
+def mode_direction(reference: Crystal, mode: Mode, partner=0) -> np.ndarray:
     """PhonoScatter normalization: max site displacement of one Å at Q = 1 Å."""
-    direction = _remove_com(mode.direction(), reference.masses * reference.occupancies)
+    if not 0 <= partner < mode.dim:
+        raise ValueError(f"Partner must be between 0 and {mode.dim - 1}.")
+    direction = _remove_com(mode.eigenvectors[partner], reference.masses * reference.occupancies)
     lengths = np.linalg.norm(direction.reshape(-1, 3), axis=1)
     if lengths.max() < 1e-12:
         raise ValueError("Mode direction is zero after translation removal.")
     return (direction / lengths.max()).reshape(-1, 3)
 
 
-def harmonic_trajectory(reference, mode, amplitude, frequency, times_ps):
+def harmonic_trajectory(reference, mode, amplitude, frequency, times_ps, partner=0):
     """Single-mode branch of PhonoScatter's prescribed harmonic trajectory."""
     coordinate = amplitude * np.cos(2 * np.pi * frequency * times_ps)
-    direction = mode_direction(reference, mode)
+    direction = mode_direction(reference, mode, partner)
     frames = [reference.displaced(q * direction) for q in coordinate]
     return Trajectory(reference, mode, coordinate, frames, direction.ravel(), None)

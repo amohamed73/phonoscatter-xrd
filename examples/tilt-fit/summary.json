@@ -1,0 +1,19 @@
+{
+  "structure": "BA2PbI4-100K.cif",
+  "sha256": "6505445280c7eca19e0df5c6e32130deeb6c845169ee396078c32e621efbe052",
+  "basis": "tilt",
+  "space_group": "Pbca",
+  "symprec_A": 0.0001,
+  "normalization": "Each Cartesian partner has Euclidean norm one.",
+  "multiplets": 12,
+  "partner_vectors": 12,
+  "distorted": "positive.cif",
+  "distorted_sha256": "1b55bc5b7b2eab04cdbb748bf83fd43c6feb671c1a558f2be725737d057dbbcc",
+  "fitted_rank": 12,
+  "removed_translation_A": [
+    -1.211218189746117e-16,
+    -9.008473405707858e-19,
+    -3.1681536590264653e-16
+  ],
+  "residual_rms_per_atom_A": 1.8731927817316164e-10
+}

@@ -10,7 +10,8 @@
   "multiplet_dimension": 1,
   "partner": 0,
   "amplitude_A": 0.12,
-  "frequency_THz_prescribed": 1.0,
+  "frequency_THz": 1.0,
+  "frequency_source": "prescribed",
   "phase_rad": 0,
   "periods": 2,
   "samples_per_period": 32,
@@ -37,5 +38,6 @@
     "pymatgen": "2026.5.4",
     "matplotlib": "3.11.0",
     "Pillow": "12.3.0"
-  }
+  },
+  "frequency_THz_prescribed": 1.0
 }
