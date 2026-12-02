@@ -18,7 +18,7 @@ Why can two Bragg peaks oscillate at different frequencies when the lattice foll
 
 ![Animation of a PbI6 tilt, its 0kl X-ray difference pattern, and synchronized intensity traces](examples/tilt/motion.gif)
 
-Five corner-sharing octahedra show the phase of neighboring cages. Faint lines mark the equilibrium bonds. Atomic displacements are magnified fivefold in the drawing. All 156 atoms enter the diffraction calculation at their actual coordinates. Blue spots gain intensity and orange spots lose intensity relative to the parent structure. The lower panel follows the two selected reflections, each scaled by its own maximum absolute intensity change. The static plot below retains their different signal sizes.
+The structure panel shows the Pb–I framework. The atoms move at the calculated amplitude. Gold arrows show each displacement from equilibrium at twelve times its length. Bonds and octahedra keep their parent connectivity throughout the cycle. All 156 atoms enter the diffraction calculation. Blue spots gain intensity and orange spots lose intensity relative to the parent structure. The lower panel follows the two selected reflections, each scaled by its own maximum absolute intensity change. The static plot below retains their different signal sizes.
 
 ![Two periods showing the input coordinate, the predominantly 1 THz response of (2 2 0), and the 2 THz response of (0 3 8)](examples/tilt/oscillations.png)
 
@@ -90,11 +90,15 @@ phonoscatter-xrd modes examples/BA2PbI4-100K.cif --basis tilt
 sh examples/reproduce.sh
 ```
 
+Rendering a new movie or distortion figure requires Chrome or Chromium for the headless image export. If neither is installed, run `plotly_get_chrome` after installing the package. The examples embedded above play directly on GitHub. [Plotly image export](https://plotly.com/python/static-image-export/)
+
 The base install `python -m pip install .` covers all CIF workflows. The optional `phonons` extra enables self-contained Phonopy YAML files with embedded force constants.
 
 The last command writes the three simulation examples to `runs/examples/`. To use another crystal, pass its CIF to `modes`, select an index, and use the same CIF and basis with `run`. The `site` basis resolves displacements by Wyckoff orbit. The `tilt` basis projects rotation-like motions of neighboring octahedra onto the crystal symmetry. Each index identifies a mode for that particular input and basis. Select a degenerate partner with `--partner` (zero-based, default 0). The `site` basis also works on crystals without octahedra. Use `--view cell` to display the full input cell for a framework mode. Small cells are tiled for visibility.
 
 ## Calculation
+
+Motion uses PhonoScatter’s `trajectory.multimode.build_harmonic_trajectory`. The crystal panel uses `viz.plotly3d.structure_figure`, the same 3D meshes and arrows used by the desktop GIF exporter. The CLI imports these modules from `phonoscatter` when the desktop package is on the Python path. The standalone distribution bundles their harmonic-motion and structure-rendering code. Each `run.json` records which modules produced the example. All exported figures use an opaque white background.
 
 The two perovskite examples prescribe **Q(t) = A cos(2πft)** with A = 0.12 Å and f = 1 THz. A is the largest single-atom displacement after center-of-mass translation is removed. For CIF inputs symmetry supplies the displacement direction and the frequency is prescribed. For Phonopy inputs the mode and its frequency come from the saved force constants. Amplitude is chosen in both workflows.
 

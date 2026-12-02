@@ -1,162 +1,108 @@
-"""Orthographic, depth-sorted crystal drawings for the headless movie writer."""
-from itertools import product
-from functools import lru_cache
+"""Render the same atom meshes and displacement arrows as PhonoScatter's GIF export."""
+import asyncio
+from dataclasses import replace
+from io import BytesIO
+from types import SimpleNamespace
 
+import kaleido
 import numpy as np
-from PIL import Image, ImageDraw
-from scipy.spatial import ConvexHull
-from pymatgen.analysis.molecule_structure_comparator import CovalentRadius
+from choreographer.browsers.chromium import ChromeNotFoundError
+from PIL import Image, ImageChops, ImageColor
 
-from .io.structure import to_pymatgen, disorder_compatible
 from .modes.octahedral import find_octahedra
 
+try:
+    from phonoscatter.viz import plotly3d
+except ModuleNotFoundError as error:
+    if error.name != "phonoscatter":
+        raise
+    from ._native import plotly3d
 
-COLORS = {"Pb": "#e1ad70", "I": "#ac90e3", "Si": "#7acacd", "Br": "#db9166",
-          "Cl": "#83c681", "H": "#d6dfe4", "C": "#929fa7", "O": "#e98a82",
-          "N": "#88a9e1", "Sn": "#aab9ca", "S": "#ddc267"}
-BACK = (21, 39, 49)
+ARROW_SCALE = 12.0
 
 
 def element_color(symbol):
-    from matplotlib.colors import to_hex
-    if symbol in COLORS:
-        return COLORS[symbol]
-    from pymatgen.vis.structure_vtk import EL_COLORS
-    rgb = EL_COLORS["Jmol"].get(symbol, [160, 175, 188])
-    return to_hex(np.clip(np.asarray(rgb)/255., 0, 1))
+    """Convert the desktop renderer's CSS colours for Matplotlib."""
+    return np.asarray(ImageColor.getrgb(plotly3d.element_color(symbol))) / 255
 
 
-def framework(crystal, displacement):
-    try:
-        cages = find_octahedra(crystal)
-    except ValueError:
-        return None
-    members = {i for c in cages for i in [c.center, *c.ligands]}
-    if np.max(np.linalg.norm(displacement[list(members)], axis=1)) < .5*np.max(np.linalg.norm(displacement,axis=1)):
-        return None
-    anchor = max(cages, key=lambda c: np.linalg.norm(displacement[list(c.ligands)]-displacement[c.center]))
-    selected = {(anchor.center, (0, 0, 0)): anchor}
-    # Include each neighboring cage sharing a physical periodic ligand image.
-    for other in cages:
-        for i, shift in zip(anchor.ligands, anchor.images):
-            for j, image in zip(other.ligands, other.images):
-                if i == j:
-                    selected[(other.center, tuple(shift-image))] = other
-    sites, edges, faces = {}, set(), []
-    def site(key):
-        return sites.setdefault(key, len(sites))
-    for (center, shift), cage in selected.items():
-        origin = site((center, shift))
-        ends = [site((i, tuple(np.add(image,shift)))) for i,image in zip(cage.ligands,cage.images)]
-        edges.update((origin, end) for end in ends)
-        faces.extend(tuple(ends[j] for j in face) for face in ConvexHull(cage.bonds).simplices)
-    return list(sites), sorted(edges), faces, [], f"{len(selected)} connected cages" if len(selected)>1 else "Coordination octahedron"
-
-
-def cell_network(crystal):
-    repeats = 2 if crystal.n_atoms <= 8 else 1
-    sites = []
-    images_by_atom = []
-    for i, frac in enumerate(crystal.frac_coords):
-        wrapped = np.where(np.isclose(frac, np.rint(frac), atol=1e-8, rtol=0), np.rint(frac), frac)
-        origin = -np.floor(wrapped).astype(int)
-        # Include periodic images on the far faces to complete boundary bonds.
-        upper = origin + repeats + (wrapped == np.floor(wrapped))
-        shifts = list(product(*(range(lo, hi) for lo, hi in zip(origin, upper))))
-        sites.extend((i, shift) for shift in shifts)
-        images_by_atom.append(shifts)
-    index = {key:n for n,key in enumerate(sites)}
-    structure = to_pymatgen(crystal)
-    src, dst, images, lengths = structure.get_neighbor_list(5.0)
-    near = np.full(crystal.n_atoms, np.inf)
-    compatible = np.array([d > 0.45 and disorder_compatible(crystal,int(i),int(j))
-                           for i,j,d in zip(src,dst,lengths)], dtype=bool)
-    np.minimum.at(near, src[compatible], lengths[compatible])
-    edges = set()
-    first_shell = compatible & (lengths <= 1.18*np.minimum(near[src], near[dst]))
-    for i,j,image in zip(src[first_shell], dst[first_shell], images[first_shell]):
-        for shift in images_by_atom[i]:
-            a = index[(i,shift)]
-            b = index.get((j,tuple(image+shift)))
-            if b is not None and a != b:
-                edges.add(tuple(sorted((a,b))))
-    box = []
-    for corner in product((0,repeats), repeat=3):
-        for k in range(3):
-            if corner[k]==0:
-                end = list(corner)
-                end[k] = repeats
-                box.append(np.array([corner,end]) @ crystal.lattice)
-    title = "2 × 2 × 2 cells" if repeats == 2 else "Unit cell"
-    return sites, sorted(edges), [], box, title
-
-
-@lru_cache(maxsize=256)
-def sphere(symbol, radius):
-    from PIL import ImageColor
-    color = np.array(ImageColor.getrgb(element_color(symbol)))
-    y,x = np.mgrid[-radius:radius+1,-radius:radius+1]/radius
-    z = np.sqrt(np.maximum(0,1-x*x-y*y))
-    light = np.maximum(0, -.48*x - .62*y + .62*z)
-    rgb = color*(.45+.55*light[...,None]) + 65*light[...,None]**12
-    rgba = np.zeros((*x.shape,4), dtype=np.uint8)
-    rgba[:,:,:3] = np.clip(rgb,0,255)
-    rgba[:,:,3] = 255*(x*x+y*y<=1)
-    return Image.fromarray(rgba)
+def _display_sites(crystal, displacement, view):
+    if view == "auto":
+        try:
+            cages = find_octahedra(crystal)
+        except ValueError:
+            cages = []
+        if cages:
+            ids = sorted({i for cage in cages for i in (cage.center, *cage.ligands)})
+            lengths = np.linalg.norm(displacement, axis=1)
+            if lengths[ids].max() >= .5 * lengths.max():
+                cage = cages[0]
+                pair = (crystal.symbols[cage.center], crystal.symbols[cage.ligands[0]])
+                return ids, pair, f"{pair[0]}–{pair[1]} framework"
+    return list(range(crystal.n_atoms)), None, "Crystal structure"
 
 
 class StructureView:
-    def __init__(self, crystal, displacement, view):
-        result = framework(crystal,displacement) if view=="auto" else None
-        sites,self.edges,self.faces,box,self.title = result or cell_network(crystal)
-        ids = [i for i,shift in sites]
-        coords = np.array([crystal.cart_coords[i]+np.array(shift)@crystal.lattice for i,shift in sites])
-        self.elements = [crystal.symbols[i] for i in ids]
-        # Orthographic projection retains true distances within the view plane.
-        look = np.array([.54,-.83,.97])
-        look /= np.linalg.norm(look)
-        right = np.cross([0,0,1],look)
-        right /= np.linalg.norm(right)
-        axes = np.stack([right,-np.cross(look,right),look],axis=1)
-        self.ref = coords @ axes
-        self.motion = displacement[ids] @ axes * 5
-        self.box = [edge @ axes for edge in box]
-        points = np.vstack([self.ref-self.motion,self.ref+self.motion,*self.box])
-        self.size = (960,600)
-        self.scale = min((self.size[0]-90)/max(2,np.ptp(points[:,0])),
-                         (self.size[1]-100)/max(2,np.ptp(points[:,1])))
-        self.center = (points.max(axis=0)+points.min(axis=0))/2
-        self.radii = [max(6,min(26,round(self.scale*.28*CovalentRadius.radius.get(s,1.2))))
-                      for s in self.elements]
+    """Frame positions and displacements come directly from the applied trajectory."""
 
-    def draw(self,fraction):
-        canvas = Image.new("RGB", self.size, BACK)
-        draw = ImageDraw.Draw(canvas,"RGBA")
-        def screen(v):
-            x,y = (v[:2]-self.center[:2])*self.scale
-            return (round(x+self.size[0]/2),round(y+self.size[1]/2))
-        points = self.ref+fraction*self.motion
-        xy = [screen(p) for p in points]
-        for a,b in self.box:
-            draw.line((screen(a),screen(b)),fill="#46606b",width=2)
-        # Fixed equilibrium bonds make the direction and scale of motion visible.
-        for i,j in self.edges:
-            draw.line((screen(self.ref[i]),screen(self.ref[j])),fill="#51616b",width=2)
-        items = [(points[i,2],2,i) for i in range(len(xy))]
-        items += [(points[[i,j],2].mean(),1,(i,j)) for i,j in self.edges]
-        items += [(points[list(f),2].mean(),0,f) for f in self.faces]
-        for depth, kind, obj in sorted(items):
-            if kind==0:
-                triangle = [xy[i] for i in obj]
-                # Faces are drawn translucently so interior metal sites remain visible.
-                draw.polygon(triangle, fill=(97,170,177,35))
-                draw.line(triangle+[triangle[0]], fill=(122,189,193,110), width=2)
-            elif kind==1:
-                i,j = obj
-                draw.line((xy[i],xy[j]),fill="#8faeb4",width=4)
-            else:
-                x,y = xy[obj]
-                r = self.radii[obj]
-                sprite = sphere(self.elements[obj],r)
-                canvas.paste(sprite,(x-r,y-r),sprite)
-        return np.asarray(canvas.resize((480,300),Image.Resampling.LANCZOS))
+    def __init__(self, crystal, frames, displacements, view):
+        ids, self.polyhedra, self.title = _display_sites(crystal, displacements[0], view)
+        self.reference = replace(crystal, frac_coords=crystal.frac_coords[ids],
+            symbols=[crystal.symbols[i] for i in ids], numbers=crystal.numbers[ids],
+            masses=crystal.masses[ids], occupancies=crystal.occupancies[ids],
+            site_labels=[crystal.site_labels[i] for i in ids],
+            disorder_assemblies=[crystal.disorder_assemblies[i] for i in ids],
+            disorder_groups=[crystal.disorder_groups[i] for i in ids])
+        self.frames = [self.reference.with_frac(frame.frac_coords[ids]) for frame in frames]
+        self.displacements = displacements[:, ids, :]
+        self.elements = list(dict.fromkeys(self.reference.symbols))
+        self.supercell = (2, 2, 2) if crystal.n_atoms <= 8 else (1, 1, 1)
+        displayed = SimpleNamespace(reference=self.reference, frames=self.frames,
+                                    displacement_field=self.displacements)
+        self.bounds = plotly3d.trajectory_scene_bounds(displayed, self.supercell,
+                                                       ARROW_SCALE, polyhedra=self.polyhedra)
+
+    def figure(self, i):
+        ref = self.reference
+        frame = self.frames[i]
+        figure = plotly3d.structure_figure(frame.lattice, frame.frac_coords, frame.symbols,
+            self.displacements[i], supercell=self.supercell, arrow_scale=ARROW_SCALE,
+            scene_bounds=self.bounds, polyhedra=self.polyhedra, ref_frac=ref.frac_coords,
+            ref_lattice=ref.lattice, site_labels=ref.site_labels, occupancies=ref.occupancies,
+            disorder_assemblies=ref.disorder_assemblies, disorder_groups=ref.disorder_groups)
+        figure.update_layout(template="none", paper_bgcolor="white", plot_bgcolor="white",
+                             scene_bgcolor="white", margin=dict(l=0, r=0, t=0, b=0),
+                             showlegend=False, title_text="")
+        # Give an elongated cell the full width of the structure panel.
+        lengths = np.linalg.norm(ref.lattice, axis=1) * self.supercell
+        if max(lengths) > 2 * np.median(lengths):
+            eye = dict(x=1.6, y=-1.25, z=.9)
+            up = np.cross(ref.lattice[np.argmax(lengths)], list(eye.values()))
+            if np.linalg.norm(up) > 1e-8:
+                up /= np.linalg.norm(up)
+                figure.update_layout(scene_camera=dict(eye=eye, up=dict(zip("xyz", up))))
+        return figure
+
+    async def _render(self):
+        images = []
+        try:
+            async with kaleido.Kaleido(page_generator=kaleido.PageGenerator(mathjax=False)) as renderer:
+                for i in range(len(self.frames)):
+                    data = await renderer.calc_fig(self.figure(i), opts=dict(format="png", width=560, height=430, scale=1.5))
+                    with Image.open(BytesIO(data)) as png:
+                        images.append(png.convert("RGB"))
+        except ChromeNotFoundError as error:
+            raise ValueError("Rendering PhonoScatter figures requires Chrome or Chromium. "
+                             "Install it or run plotly_get_chrome.") from error
+        # Trim empty margins using one bounding box for the entire trajectory.
+        background = Image.new("RGB", images[0].size, "white")
+        boxes = [ImageChops.difference(im, background).getbbox() for im in images]
+        if not all(boxes):
+            raise ValueError("PhonoScatter returned an empty structure image.")
+        left, top, right, bottom = zip(*boxes)
+        box = (max(0, min(left)-8), max(0, min(top)-8),
+               min(background.width, max(right)+8), min(background.height, max(bottom)+8))
+        return [np.asarray(im.crop(box)) for im in images]
+
+    def render(self):
+        return asyncio.run(self._render())

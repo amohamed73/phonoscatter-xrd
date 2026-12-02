@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phonoscatter-xrd"
-version = "0.2.0"
+version = "0.3.0"
 description = "Single-mode symmetry distortions and kinematic X-ray diffraction from a crystal structure"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "spglib>=2.5", "pymatgen>=2025.6.14", "matplotlib>=3.7", "Pillow>=10"]
+dependencies = ["numpy", "scipy", "spglib>=2.5", "pymatgen>=2025.6.14", "matplotlib>=3.7", "Pillow>=10", "plotly>=6.1.1", "kaleido>=1.0,<2"]
 
 [project.optional-dependencies]
 phonons = ["phonopy>=4.3,<5", "PyYAML>=6"]

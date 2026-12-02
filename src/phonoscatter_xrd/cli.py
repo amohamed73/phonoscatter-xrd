@@ -23,6 +23,8 @@ PLANES = {"hk0": 2, "h0l": 1, "0kl": 0}
 
 def simulate(args, crystal, mode, symmetry, output):
     from .figures import save_movie, save_traces
+    from .structure_view import plotly3d
+    from .trajectory.generate import build_harmonic_trajectory
 
     observable = DiffractionObservable(args.wavelength)
     axis = PLANES[args.plane]
@@ -77,7 +79,9 @@ def simulate(args, crystal, mode, symmetry, output):
         "frequency_THz": args.frequency, "frequency_source": args.frequency_source, "phase_rad": 0, "periods": args.periods,
         "samples_per_period": args.samples, "Xray_wavelength_A": args.wavelength, "B_iso_A2": 0.0,
         "plane": args.plane, "plane_smax_inv_A": args.smax, "trace_hkl": hkl[tracks].tolist(),
-        "versions": {p: version(p) for p in ["numpy", "scipy", "spglib", "pymatgen", "matplotlib", "Pillow"]},
+        "trajectory_builder": f"{build_harmonic_trajectory.__module__}.build_harmonic_trajectory",
+        "structure_renderer": f"{plotly3d.__name__}.structure_figure",
+        "versions": {p: version(p) for p in ["numpy", "scipy", "spglib", "pymatgen", "matplotlib", "Pillow", "plotly", "kaleido"]},
     }
     if args.frequency_source == "prescribed":
         metadata["frequency_THz_prescribed"] = args.frequency
