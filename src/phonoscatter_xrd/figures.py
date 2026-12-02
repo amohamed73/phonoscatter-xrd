@@ -1,4 +1,6 @@
 """Headless figures for atomic motion, single-crystal XRD and reflection traces."""
+import re
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -33,27 +35,59 @@ def heading(fig, crystal_name, mode_label):
     fig.text(.075,.914, mode_label.replace("PbI6","PbI₆"), fontsize=11, color=MUTED, va="top")
 
 
+# Static exports use print-sized type and a common black axis style.
+PRINT_STYLE = {
+    **STYLE, "font.family": "STIXGeneral", "mathtext.fontset": "stix", "font.size": 11,
+    "text.color": "black", "axes.labelcolor": "black", "axes.edgecolor": "black",
+    "axes.titlecolor": "black", "axes.linewidth": .65, "axes.labelsize": 11,
+    "axes.grid": False, "xtick.color": "black", "ytick.color": "black",
+    "xtick.labelsize": 10, "ytick.labelsize": 10,
+    "xtick.direction": "in", "ytick.direction": "in",
+    "xtick.major.size": 3, "ytick.major.size": 3,
+    "xtick.major.width": .65, "ytick.major.width": .65,
+}
+
+
+def _specimen(name):
+    name = name.split(" · ")[0]
+    if name == "BA2PbI4-100K":
+        return r"$(\mathrm{BA})_2\mathrm{PbI}_4$ (100 K)"
+    return name
+
+
+def _mode_text(label):
+    """Typeset conventional Mulliken labels while retaining other mode names."""
+    label = re.sub(r"\b([ABETF])([123]?[gu]|[123])\b", r"$\1_{\2}$", label)
+    return label.replace("PbI6", r"$\mathrm{PbI}_6$").replace(" · ", ", ")
+
+
 def save_traces(path, name, label, times, q, hkl, delta):
-    with plt.rc_context(STYLE):
-        rows = len(hkl)+1
-        fig,axes = plt.subplots(rows,1,figsize=(8,1.37*rows+1.55),sharex=True)
-        fig.subplots_adjust(top=.80, bottom=.11, left=.14, right=.96, hspace=.65)
-        heading(fig,name,label)
-        series = [(q,"Q (Å)","Displacement",INK)]
-        series += [(delta[:,j]/1000,"ΔI (10³ e²)",reflection_label(row),COLORS[j%len(COLORS)])
-                   for j,row in enumerate(hkl)]
-        for ax,(y,unit,title,color) in zip(axes,series):
-            ax.set_facecolor("white")
-            ax.set_axisbelow(True)
-            ax.grid(axis="y",color="#dde4e3",linewidth=.6)
-            ax.fill_between(times,0,y,color=color,alpha=.11)
-            ax.plot(times,y,color=color,lw=2)
-            ax.set_title(title,loc="left",fontsize=10,weight="bold",pad=2)
-            ax.set_ylabel(unit)
-            ax.yaxis.set_major_locator(MaxNLocator(3))
-            ax.margins(x=0,y=.12)
+    """Plot the mode coordinate and individual reflections on a shared time axis."""
+    scale = 1000 if np.max(np.abs(delta)) >= 1000 else 1
+    intensity_unit = r"$\Delta I$ ($10^3\,e^2$)" if scale == 1000 else r"$\Delta I$ ($e^2$)"
+    with plt.rc_context(PRINT_STYLE):
+        rows = len(hkl) + 1
+        fig, axes = plt.subplots(rows, 1, sharex=True, squeeze=False,
+                                 figsize=(6.5, .95 * rows + .78), layout="constrained")
+        fig.get_layout_engine().set(w_pad=.05, h_pad=.035, hspace=.035)
+        axes = axes[:, 0]
+        axes[0].set_title(f"{_specimen(name)}    {_mode_text(label)}",
+                          loc="left", fontsize=12, pad=7, wrap=True)
+        for i, ax in enumerate(axes):
+            y = q if i == 0 else delta[:, i - 1] / scale
+            ax.axhline(0, color=".68", lw=.55, ls=(0, (3, 3)))
+            ax.plot(times, y, lw=1.15, color="#191919" if i == 0 else "#244e76")
+            ax.set_ylabel(r"$Q$ (Å)" if i == 0 else intensity_unit)
+            if i:
+                ax.text(1.025, .5, reflection_label(hkl[i - 1]), transform=ax.transAxes,
+                        ha="left", va="center", fontsize=11)
+            ax.tick_params(axis="x", bottom=i == rows - 1)
+            ax.spines["bottom"].set_visible(i == rows - 1)
+            ax.yaxis.set_major_locator(MaxNLocator(nbins=3, steps=[1, 2, 2.5, 5, 10]))
+            ax.margins(x=0, y=.13)
         axes[-1].set_xlabel("Time (ps)")
-        fig.savefig(path,dpi=155)
+        fig.align_ylabels(axes)
+        fig.savefig(path, dpi=200)
         plt.close(fig)
 
 
@@ -138,33 +172,56 @@ def save_movie(path, trajectory, times, samples, plane, g, values, parent, hkl, 
 
 
 def save_decomposition(path, crystal, observed, pairs, coefficients, residual):
-    """Draw the measured displacement and the largest signed partner amplitudes."""
+    """Plot signed coefficients in basis order alongside the observed displacement."""
     scene = StructureView(crystal, [crystal.displaced(observed)], observed[None, :, :], "auto")
-    ranking = np.argsort(-np.abs(coefficients), kind="stable")
-    limit = max(1e-10, np.abs(coefficients).max()*1e-6)
-    shown = [i for i in ranking if abs(coefficients[i]) >= limit][:6]
-    with plt.rc_context(STYLE):
-        fig, (left,right) = plt.subplots(1,2,figsize=(9,4.1),gridspec_kw={"width_ratios":[1.15,1]})
-        fig.subplots_adjust(left=.045,right=.96,bottom=.21,top=.72,wspace=.32)
-        fig.text(.05,.94,crystal.name,fontsize=16,weight="bold")
-        fig.text(.05,.865,"Parent to distorted structure",fontsize=11,color=MUTED)
-        left.imshow(scene.render()[0])
+    n = len(pairs)
+    # Small bases fit in full. For large bases retain the largest terms but keep
+    # their catalog order and original mode/partner IDs on the horizontal axis.
+    shown = np.arange(n) if n <= 16 else np.sort(np.argsort(-abs(coefficients), kind="stable")[:12])
+    values = coefficients[shown]
+    peak = int(np.argmax(abs(values)))
+    multiple = any(mode.dim > 1 for mode, _ in pairs)
+    labels = [f"{pairs[i][0].index}/{pairs[i][1]}" if multiple else str(pairs[i][0].index) for i in shown]
+    with plt.rc_context(PRINT_STYLE):
+        fig, (left, right) = plt.subplots(1, 2, figsize=(7.3, 3.0),
+                                         gridspec_kw={"width_ratios": [1.14, 1]}, layout="constrained")
+        fig.get_layout_engine().set(w_pad=.09, h_pad=.09, wspace=.055)
+        left.imshow(scene.render(scale=3)[0])
         left.set_axis_off()
-        left.set_title(f"{scene.title}   ·   arrows ×{ARROW_SCALE:g}",loc="left",fontsize=10)
-        right.set_title("Largest signed coefficients",loc="left",fontsize=10)
-        if shown:
-            values = coefficients[shown]
-            y = np.arange(len(shown))
-            right.barh(y,values,height=.3,color=[GAIN if v>=0 else LOSS for v in values])
-            right.set_yticks(y, [f"{pairs[i][0].index} · {pairs[i][1]}" for i in shown])
-            right.set_ylim(len(shown)-.5,-.5)
-            right.set_ylabel("Mode · partner")
-            right.margins(x=.12)
+        left.set_title(_specimen(crystal.name), fontsize=12, loc="left", pad=5, wrap=True)
+        left.text(0, -.04, f"{scene.title}, displacement arrows ×{ARROW_SCALE:g}",
+                  fontsize=10, va="top", transform=left.transAxes)
+
+        x = np.arange(len(shown))
+        right.axhline(0, color=".57", lw=.6)
+        right.vlines(x, 0, values, color=".16", lw=1)
+        right.plot(x, values, "o", ms=4.1, mfc="white", mec=".12", mew=.85)
+        right.set_xticks(x, labels, rotation=55 if multiple or len(shown) > 12 else 0)
+        right.set_xlim(-.65, len(shown)-.35)
+        xlabel = "Mode / partner" if multiple else "Mode index"
+        if n > len(shown):
+            xlabel += f" (largest {len(shown)} of {n} by magnitude)"
+        right.set_xlabel(xlabel)
+        right.set_ylabel("Coefficient (Å)")
+        right.yaxis.set_major_locator(MaxNLocator(nbins=5, steps=[1, 2, 2.5, 5, 10]))
+        extent = max(abs(values))
+        if extent > 0:
+            right.set_ylim(min(0, min(values)) - .17 * extent,
+                           max(0, max(values)) + .20 * extent)
+            mode, _ = pairs[shown[peak]]
+            irrep = _mode_text(mode.characters.get("irrep") or "")
+            amplitude = f"{values[peak]:+.3g}".replace("-", "−")
+            note = f"{irrep}  {amplitude} Å".strip()
+            left_half = peak < len(shown) / 2
+            right.annotate(note, (peak, values[peak]), xytext=(5 if left_half else -5, 4),
+                           textcoords="offset points", ha="left" if left_half else "right",
+                           va="bottom", fontsize=10)
         else:
-            right.set_yticks([])
-            right.text(.5,.55,"No resolved displacement",transform=right.transAxes,ha="center")
-        right.axvline(0,lw=.8,color=MUTED)
-        right.set_xlabel("Coefficient (Å)")
-        fig.text(.05,.065,f"Reconstruction residual   {residual:.3g} Å RMS per atom",color=MUTED,fontsize=9)
-        fig.savefig(path,dpi=155)
+            right.set_yticks([0])
+        # The fit residual is a length per atom, distinct from a mode coefficient.
+        mantissa, power = f"{residual:.2e}".split("e")
+        rms = f"${mantissa}\\times10^{{{int(power)}}}$" if residual else "0"
+        right.text(1, 1.035, f"Per-atom RMS residual {rms} Å", transform=right.transAxes,
+                   ha="right", va="bottom", fontsize=9)
+        fig.savefig(path, dpi=200)
         plt.close(fig)

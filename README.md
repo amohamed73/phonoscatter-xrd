@@ -64,7 +64,7 @@ The model uses diamond Si with a conventional cubic edge of 5.43 Å. Finite diff
 
 ## Extract a distortion
 
-![Perovskite parent-to-distorted displacement and fitted symmetry-mode coefficient](examples/tilt-fit/decomposition.png)
+![Perovskite distortion and signed coefficients for all 12 tilt modes. Only mode 3 rises visibly above zero.](examples/tilt-fit/decomposition.png)
 
 ```sh
 phonoscatter-xrd extract examples/Si-primitive.cif --out runs/si-basis
@@ -76,7 +76,7 @@ The first command exports all three silicon T₂g partners. Each row of `modes.c
 
 The second command fits the known perovskite distortion. The two CIFs must use the same cell, axis setting and origin, with corresponding species and occupancies. Small distortions may cross periodic boundaries, and atom rows may be reordered. PhonoScatter matches sites by shortest periodic distance, removes the mass- and occupancy-weighted uniform translation, and fits the remaining Cartesian displacement to the chosen basis by least squares.
 
-`amplitudes.csv` gives the signed coefficient in Å for each Euclidean-unit partner vector. `reconstruction.npz` contains the observed, fitted and residual displacement for every parent site. `summary.json` records the removed translation, fit rank, parent and target hashes, and RMS residual. For the bundled tilt pair, mode 3 reconstructs the distortion with an RMS residual of about **1.9 × 10⁻¹⁰ Å per atom**. The run amplitude of 0.12 Å is the *largest single-atom displacement*. The fitted coefficient scales the *whole normalized vector*. Individual coefficients and their signs depend on the chosen basis within a multiplet. [Fitted coefficients](examples/tilt-fit/amplitudes.csv) · [Partner catalog](examples/tilt-fit/modes.csv) · [Reconstruction summary](examples/tilt-fit/summary.json)
+`amplitudes.csv` gives the signed coefficient in Å for each Euclidean-unit partner vector. `reconstruction.npz` contains the observed, fitted and residual displacement for every parent site. `summary.json` records the removed translation, fit rank, parent and target hashes, and RMS residual. For the bundled tilt pair, mode 3 (B₁g) has a coefficient of **+0.392 Å**. The other eleven coefficients are below 1.1 × 10⁻⁹ Å in magnitude. The per-atom RMS residual is 1.9 × 10⁻¹⁰ Å. The run amplitude of 0.12 Å is the *largest single-atom displacement*. The fitted coefficient scales the *whole normalized vector*. Individual coefficients and their signs depend on the chosen basis within a multiplet. [Fitted coefficients](examples/tilt-fit/amplitudes.csv) · [Partner catalog](examples/tilt-fit/modes.csv) · [Reconstruction summary](examples/tilt-fit/summary.json)
 
 ## Run it
 

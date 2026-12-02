@@ -83,12 +83,12 @@ class StructureView:
                 figure.update_layout(scene_camera=dict(eye=eye, up=dict(zip("xyz", up))))
         return figure
 
-    async def _render(self):
+    async def _render(self, scale):
         images = []
         try:
             async with kaleido.Kaleido(page_generator=kaleido.PageGenerator(mathjax=False)) as renderer:
                 for i in range(len(self.frames)):
-                    data = await renderer.calc_fig(self.figure(i), opts=dict(format="png", width=560, height=430, scale=1.5))
+                    data = await renderer.calc_fig(self.figure(i), opts=dict(format="png", width=560, height=430, scale=scale))
                     with Image.open(BytesIO(data)) as png:
                         images.append(png.convert("RGB"))
         except ChromeNotFoundError as error:
@@ -104,5 +104,5 @@ class StructureView:
                min(background.width, max(right)+8), min(background.height, max(bottom)+8))
         return [np.asarray(im.crop(box)) for im in images]
 
-    def render(self):
-        return asyncio.run(self._render())
+    def render(self, *, scale=1.5):
+        return asyncio.run(self._render(scale))
