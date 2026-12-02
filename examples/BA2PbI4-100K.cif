@@ -1,0 +1,52 @@
+# Coordinate extract from CCDC 2018893, Menahem et al. (2021).
+# Source: https://doi.org/10.1021/acsnano.1c02022.s002
+# CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/
+data_oy8_100k
+_chemical_formula_sum   'C8 H24 I4 N2 Pb'
+_space_group_name_H-M_alt   'P b c a'
+_space_group_IT_number   61
+loop_
+ _space_group_symop_operation_xyz
+  'x, y, z'
+  '-x+1/2, -y, z+1/2'
+  '-x, y+1/2, -z+1/2'
+  'x+1/2, -y+1/2, -z'
+  '-x, -y, -z'
+  'x-1/2, y, -z-1/2'
+  'x, -y-1/2, z-1/2'
+  '-x-1/2, y-1/2, z'
+_cell_measurement_temperature   100(2)
+_cell_formula_units_Z   4
+_cell_length_a   8.4223(2)
+_cell_length_b   8.9958(2)
+_cell_length_c   26.0751(6)
+_cell_angle_alpha   90
+_cell_angle_beta   90
+_cell_angle_gamma   90
+loop_
+ _atom_site_label
+ _atom_site_type_symbol
+ _atom_site_fract_x
+ _atom_site_fract_y
+ _atom_site_fract_z
+ _atom_site_occupancy
+  Pb1  Pb  0.0000  0.5000  0.5000  1
+  I1  I  0.30362(5)  0.29745(5)  0.52334(2)  1
+  I2  I  0.07797(6)  0.52960(5)  0.38095(2)  1
+  N1  N  0.4828(7)  0.4235(7)  0.4029(2)  1
+  H1A  H  0.3800  0.4425  0.3944  1
+  H1B  H  0.5137  0.4863  0.4284  1
+  H1C  H  0.4918  0.3279  0.4140  1
+  C1  C  0.5862(8)  0.4462(8)  0.3570(3)  1
+  H1D  H  0.5729  0.3616  0.3331  1
+  H1E  H  0.6988  0.4492  0.3679  1
+  C2  C  0.5444(10)  0.5898(9)  0.3298(3)  1
+  H2A  H  0.5528  0.6737  0.3542  1
+  H2B  H  0.4332  0.5848  0.3176  1
+  C3  C  0.6539(9)  0.6185(9)  0.2842(3)  1
+  H3A  H  0.7651  0.6247  0.2963  1
+  H3B  H  0.6463  0.5344  0.2598  1
+  C4  C  0.6098(10)  0.7625(9)  0.2568(3)  1
+  H4A  H  0.6773  0.7751  0.2265  1
+  H4B  H  0.6253  0.8467  0.2801  1
+  H4C  H  0.4982  0.7583  0.2462  1
